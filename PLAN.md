@@ -2,7 +2,8 @@
 
 ## 概要
 
-イメージスキャンされたPDFファイルを、Claude Vision APIを使ってMarkdownテキストに変換するCLIツール。
+イメージスキャンされたPDFファイルを、Markdownテキストに変換するCLIツール。
+ポートアンドアダプターパターンを採用し、OCRバックエンドを環境設定で切り替え可能にする。
 
 ## 要件
 
@@ -10,36 +11,69 @@
 - 出力: Markdown（表・見出し構造を保持）
 - 画像: PDF内の埋め込み画像を別途抽出して保存
 - 精度優先（コストよりも正確な変換を優先）
+- OCRバックエンドを環境設定で切り替え可能（Claude / Tesseract）
+
+## アーキテクチャ: ポートアンドアダプターパターン
+
+```
+┌─────────────────────────────────────────────────┐
+│                   Application Core               │
+│                                                  │
+│  main.py ──► converter.py ──► [OCR Port]        │
+│                    │                             │
+│             pdf_processor.py                     │
+│             image_extractor.py                   │
+└─────────────────────────┬───────────────────────┘
+                           │ implements
+          ┌────────────────┴────────────────┐
+          │                                 │
+   [Claude Adapter]                [Tesseract Adapter]
+   claude_ocr_adapter.py          tesseract_ocr_adapter.py
+   (Claude Vision API)            (ローカルOCR)
+```
+
+- **Port** (`ocr_port.py`): OCR処理の抽象インターフェース
+- **Adapter**: Portを実装した具体的なOCRバックエンド
+- バックエンドの選択は `.env` の `OCR_BACKEND` で制御
 
 ## 技術スタック
 
-| 役割 | 採用技術 | 理由 |
+| 役割 | 採用技術 | 備考 |
 |---|---|---|
 | パッケージ管理 | uv | ユーザー指定 |
 | Python バージョン | 3.13.2 | ユーザー環境 |
 | PDF→ページ画像変換 | pypdfium2 | poppler不要・軽量 |
 | PDF内画像抽出 | pypdfium2 | 同上 |
-| OCR・構造化 | Claude Vision API (claude-opus-4-6) | 精度最優先 |
+| OCR（Claudeアダプター） | anthropic (claude-opus-4-6) | 精度最優先 |
+| OCR（Tesseractアダプター） | pytesseract + Pillow | ローカル・無料 |
 | CLIインターフェース | click | シンプルなCLI構築 |
-| 環境変数管理 | python-dotenv | APIキー管理 |
+| 環境変数管理 | python-dotenv | バックエンド選択・APIキー管理 |
 
 ## ディレクトリ構成
 
 ```
 img2txt-pdf/
 ├── pyproject.toml
-├── .env                  # APIキー（Gitには含めない）
+├── .env                        # 環境設定（Gitには含めない）
+├── .env.example                # 設定テンプレート（Git管理）
 ├── .gitignore
-├── PLAN.md               # 本ファイル
-├── SPEC.md               # 仕様書
+├── PLAN.md                     # 本ファイル
+├── SPEC.md                     # 仕様書
 ├── src/
 │   └── img2txt_pdf/
 │       ├── __init__.py
-│       ├── main.py            # CLIエントリーポイント
-│       ├── pdf_processor.py   # PDF→ページ画像変換
-│       ├── image_extractor.py # PDF内埋め込み画像抽出
-│       └── ocr.py             # Claude Vision API呼び出し・Markdown生成
-└── output/               # デフォルト出力先（Gitには含めない）
+│       ├── main.py             # CLIエントリーポイント
+│       ├── config.py           # 設定読み込み・アダプター選択
+│       ├── ports/
+│       │   └── ocr_port.py     # OCR抽象インターフェース（Port）
+│       ├── adapters/
+│       │   ├── claude_ocr_adapter.py      # Claude Vision APIアダプター
+│       │   └── tesseract_ocr_adapter.py   # Tesseractアダプター
+│       └── core/
+│           ├── converter.py        # メイン変換ロジック
+│           ├── pdf_processor.py    # PDF→ページ画像変換
+│           └── image_extractor.py  # PDF内埋め込み画像抽出
+└── output/                     # デフォルト出力先（Gitには含めない）
 ```
 
 ## 実装ステップ
@@ -48,30 +82,50 @@ img2txt-pdf/
 - [ ] `uv init` でプロジェクト作成
 - [ ] `pyproject.toml` に依存関係を追加
 - [ ] `.gitignore` を設定（`.env`, `output/`, `__pycache__/` 等）
-- [ ] `.env` ファイルを作成し、APIキーを設定
+- [ ] `.env.example` を作成
 
-### Step 2: PDF処理モジュール (`pdf_processor.py`)
+### Step 2: OCR Port定義 (`ports/ocr_port.py`)
+- [ ] `OCRResult` データクラスを定義（markdown, page_number）
+- [ ] `OCRPort` 抽象基底クラスを定義
+- [ ] `process_page(image_path, page_number, image_refs)` を抽象メソッドとして定義
+
+### Step 3: PDF処理モジュール (`core/pdf_processor.py`)
 - [ ] PDFを1ページずつ300 DPIの画像（PNG）に変換
 - [ ] 変換した画像を一時ディレクトリに保存
 
-### Step 3: 画像抽出モジュール (`image_extractor.py`)
+### Step 4: 画像抽出モジュール (`core/image_extractor.py`)
 - [ ] PDF内に埋め込まれた画像を抽出
 - [ ] `output/{入力ファイル名}/images/` に連番で保存（例: `page03_img01.png`）
-- [ ] 抽出した画像のページ番号と位置情報をメタデータとして保持
+- [ ] 抽出した画像のページ番号と位置情報をメタデータとして返す
 
-### Step 4: OCRモジュール (`ocr.py`)
+### Step 5: Claudeアダプター (`adapters/claude_ocr_adapter.py`)
+- [ ] `OCRPort` を実装
 - [ ] ページ画像をBase64エンコードしてClaude Vision APIへ送信
 - [ ] 日本語・表・見出しを正確にMarkdownへ変換するプロンプト設計
-- [ ] 抽出済み画像の参照パスをMarkdownに埋め込む
-- [ ] レート制限・エラーハンドリング
+- [ ] レート制限・エラーハンドリング（指数バックオフ）
 
-### Step 5: CLIエントリーポイント (`main.py`)
+### Step 6: Tesseractアダプター (`adapters/tesseract_ocr_adapter.py`)
+- [ ] `OCRPort` を実装
+- [ ] `pytesseract` で日本語OCR（`lang='jpn'`）
+- [ ] テキスト抽出結果をMarkdown形式に整形
+- [ ] 表の再構築（ベストエフォート）
+
+### Step 7: 設定モジュール (`config.py`)
+- [ ] `.env` から `OCR_BACKEND` を読み込む
+- [ ] バックエンドに応じたアダプターインスタンスを生成して返す
+
+### Step 8: 変換コア (`core/converter.py`)
+- [ ] OCR Portを受け取り、ページ処理・Markdown結合を実行
+- [ ] 画像参照パスをMarkdownに埋め込む
+
+### Step 9: CLIエントリーポイント (`main.py`)
 - [ ] 引数: 入力PDFパス、出力ディレクトリ（省略時は `./output`）
 - [ ] 複数ファイルの一括処理対応
 - [ ] 処理進捗の表示
 
-### Step 6: 動作確認
-- [ ] テスト用PDFで変換確認
+### Step 10: 動作確認
+- [ ] Claudeバックエンドで変換確認
+- [ ] Tesseractバックエンドで変換確認
 - [ ] Markdown出力の品質確認
 
 ## 出力ファイル構成
@@ -86,24 +140,8 @@ output/
         └── ...
 ```
 
-## Markdown出力イメージ
-
-```markdown
-# 第1章 概要
-
-本書類は...
-
-## 表1. 売上データ
-
-| 項目 | Q1 | Q2 | Q3 |
-|---|---|---|---|
-| 売上高 | 100 | 120 | 115 |
-
-![図1](images/page03_img01.png)
-```
-
 ## 今後の拡張候補（スコープ外）
 
+- 新しいOCRバックエンドの追加（Gemini Vision等）はアダプターを1つ追加するだけで対応可能
 - Markdown → PDF変換（pandoc連携）
 - GUI対応
-- ローカルOCRモデルへの切り替えオプション

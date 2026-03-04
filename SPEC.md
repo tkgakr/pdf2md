@@ -15,12 +15,13 @@ uv run img2txt-pdf [OPTIONS] PDF_PATH [PDF_PATH ...]
 | `PDF_PATH` | パス | ✅ | - | 変換対象のPDFファイル（複数指定可） |
 | `--output`, `-o` | パス | - | `./output` | 出力先ディレクトリ |
 | `--dpi` | 整数 | - | `300` | ページ画像化の解像度 |
-| `--model` | 文字列 | - | `claude-opus-4-6` | 使用するClaudeモデル |
+
+> バックエンドの切り替えは `.env` の `OCR_BACKEND` で行う（CLIオプションではなく環境設定）
 
 ### 使用例
 
 ```bash
-# 単一ファイル
+# 単一ファイル（.envのOCR_BACKENDを使用）
 uv run img2txt-pdf document.pdf
 
 # 複数ファイル・出力先指定
@@ -30,28 +31,176 @@ uv run img2txt-pdf -o ./results doc1.pdf doc2.pdf doc3.pdf
 uv run img2txt-pdf --dpi 400 document.pdf
 ```
 
-## 2. 処理フロー
+## 2. アーキテクチャ: ポートアンドアダプターパターン
+
+### OCR Port（抽象インターフェース）
+
+```python
+# src/img2txt_pdf/ports/ocr_port.py
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+@dataclass
+class ImageRef:
+    page_number: int
+    index: int
+    file_path: str  # output/images/pageXX_imgYY.png
+
+@dataclass
+class OCRResult:
+    page_number: int
+    markdown: str   # IMAGE_PLACEHOLDERを含むMarkdown
+
+class OCRPort(ABC):
+    @abstractmethod
+    def process_page(
+        self,
+        image_path: str,
+        page_number: int,
+        image_refs: list[ImageRef],
+    ) -> OCRResult:
+        """
+        ページ画像をOCR処理しMarkdownを返す。
+        image_refs: そのページから抽出された埋め込み画像のリスト
+        """
+        ...
+```
+
+### アダプター一覧
+
+| アダプター | クラス名 | `OCR_BACKEND` 値 | 外部依存 |
+|---|---|---|---|
+| Claude Vision API | `ClaudeOCRAdapter` | `claude` | Anthropic APIキー |
+| Tesseract | `TesseractOCRAdapter` | `tesseract` | Tesseract + 日本語パック |
+
+### アダプター選択フロー
+
+```
+.env の OCR_BACKEND を読み込む
+  │
+  ├─ "claude"     → ClaudeOCRAdapter を生成
+  └─ "tesseract"  → TesseractOCRAdapter を生成
+         │
+         ↓
+  converter.py に OCRPort として注入
+```
+
+## 3. 環境設定
+
+### `.env` ファイル
+
+```dotenv
+# OCRバックエンド選択: "claude" or "tesseract"
+OCR_BACKEND=claude
+
+# Claude使用時のみ必要
+ANTHROPIC_API_KEY=sk-ant-xxxxxxxxxxxxxxxx
+CLAUDE_MODEL=claude-opus-4-6
+```
+
+### `.env.example`（Git管理用テンプレート）
+
+```dotenv
+OCR_BACKEND=claude
+ANTHROPIC_API_KEY=
+CLAUDE_MODEL=claude-opus-4-6
+```
+
+### 依存パッケージ（`pyproject.toml`）
+
+```toml
+[project]
+dependencies = [
+    "anthropic>=0.49.0",
+    "pypdfium2>=4.0.0",
+    "pytesseract>=0.3.10",
+    "Pillow>=10.0.0",
+    "click>=8.0.0",
+    "python-dotenv>=1.0.0",
+]
+```
+
+### Tesseract使用時の追加セットアップ（macOS）
+
+```bash
+brew install tesseract tesseract-lang
+```
+
+## 4. 処理フロー
 
 ```
 入力: PDFファイル
   │
   ├─[1] PDF内埋め込み画像の抽出
   │       └─ output/{ファイル名}/images/ に保存
+  │       └─ ImageRef リストを生成
   │
   ├─[2] PDFを1ページずつ画像に変換（300 DPI）
   │       └─ 一時ディレクトリに保存（処理後に削除）
   │
-  ├─[3] ページ画像をClaude Vision APIに送信
-  │       └─ ページごとにMarkdownテキストを取得
+  ├─[3] ページごとに OCRPort.process_page() を呼び出し
+  │       └─ ClaudeOCRAdapter または TesseractOCRAdapter が処理
+  │       └─ OCRResult（Markdown文字列）を返す
   │
   ├─[4] 全ページのMarkdownを結合
-  │       └─ 抽出済み画像への参照パスを埋め込む
+  │       └─ IMAGE_PLACEHOLDERを実際の画像パスに置換
   │
   └─[5] Markdownファイルを出力
           └─ output/{ファイル名}/{ファイル名}.md
 ```
 
-## 3. 出力仕様
+## 5. 各アダプターの仕様
+
+### Claude アダプター (`ClaudeOCRAdapter`)
+
+**システムプロンプト:**
+```
+あなたは日本語文書のOCRと構造化を行うアシスタントです。
+画像から文字・表・構造を正確に読み取り、Markdownに変換してください。
+```
+
+**ユーザープロンプト:**
+```
+以下の画像はPDFの1ページです。内容を以下のルールでMarkdownに変換してください。
+
+- 見出し・段落の構造を保持する
+- 表はGFMのテーブル記法で再現する
+- 画像・図表は `![説明文](IMAGE_PLACEHOLDER_N)` で示す（Nは0始まりの連番）
+- ページ番号・ヘッダー・フッターは除外する
+- 読み取れない文字は `[判読不能]` と記載する
+```
+
+**リクエスト構造:**
+```python
+{
+    "model": "<CLAUDE_MODEL>",
+    "max_tokens": 4096,
+    "messages": [{
+        "role": "user",
+        "content": [
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": "<base64エンコード済み画像>"
+                }
+            },
+            {"type": "text", "text": "<ユーザープロンプト>"}
+        ]
+    }]
+}
+```
+
+### Tesseract アダプター (`TesseractOCRAdapter`)
+
+- `pytesseract.image_to_string(image, lang='jpn')` でテキスト抽出
+- 表の検出はベストエフォート（構造が単純な表のみ対応）
+- `IMAGE_PLACEHOLDER_N` は画像の位置推定が困難なため、ページ末尾に配置
+- **注意:** Claude比で精度は劣る。複雑な表・縦書き・手書きは誤認識が多い
+
+## 6. 出力仕様
 
 ### ディレクトリ構成
 
@@ -69,7 +218,7 @@ output/
 ### 画像ファイル命名規則
 
 ```
-page{ページ番号2桁}_{連番2桁}.png
+page{ページ番号2桁}_img{連番2桁}.png
 
 例:
   page01_img01.png  → 1ページ目の1枚目の画像
@@ -100,8 +249,6 @@ page{ページ番号2桁}_{連番2桁}.png
 
 ### 2.1 事前準備
 
-以下の手順で準備を行う。
-
 | 手順 | 担当 | 期限 |
 |---|---|---|
 | 申請書類の準備 | 担当者A | 3営業日前 |
@@ -114,90 +261,19 @@ page{ページ番号2桁}_{連番2桁}.png
 ---
 ```
 
-## 4. Claude Vision API 呼び出し仕様
-
-### 使用モデル
-
-`claude-opus-4-6`（デフォルト）
-
-### プロンプト設計
-
-**システムプロンプト:**
-```
-あなたは日本語文書のOCRと構造化を行うアシスタントです。
-画像から文字・表・構造を正確に読み取り、Markdownに変換してください。
-```
-
-**ユーザープロンプト:**
-```
-以下の画像はPDFの1ページです。内容を以下のルールでMarkdownに変換してください。
-
-- 見出し・段落の構造を保持する
-- 表はGFMのテーブル記法で再現する
-- 画像・図表は `![説明文]({{IMAGE_PLACEHOLDER}})` のプレースホルダーで示す
-- ページ番号・ヘッダー・フッターは除外する
-- 読み取れない文字は `[判読不能]` と記載する
-```
-
-### リクエスト構造
-
-```python
-{
-    "model": "claude-opus-4-6",
-    "max_tokens": 4096,
-    "messages": [
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": "<base64エンコード済み画像>"
-                    }
-                },
-                {
-                    "type": "text",
-                    "text": "<ユーザープロンプト>"
-                }
-            ]
-        }
-    ]
-}
-```
-
-## 5. エラーハンドリング
+## 7. エラーハンドリング
 
 | エラー種別 | 対処 |
 |---|---|
 | PDFファイルが見つからない | エラーメッセージを表示して終了 |
-| APIキーが未設定 | `.env` の設定方法を案内して終了 |
+| `OCR_BACKEND` が未設定・不正値 | 設定方法を案内して終了 |
+| `ANTHROPIC_API_KEY` が未設定（claudeバックエンド時） | `.env` の設定方法を案内して終了 |
+| Tesseractがインストールされていない | インストール手順を案内して終了 |
 | API レート制限 (429) | 指数バックオフで最大3回リトライ |
 | API タイムアウト | エラーメッセージを表示・該当ページをスキップ |
 | 画像抽出失敗 | 警告を表示してOCR処理は続行 |
 
-## 6. 環境設定
-
-### `.env` ファイル
-
-```
-ANTHROPIC_API_KEY=sk-ant-xxxxxxxxxxxxxxxx
-```
-
-### 依存パッケージ（`pyproject.toml`）
-
-```toml
-[project]
-dependencies = [
-    "anthropic>=0.49.0",
-    "pypdfium2>=4.0.0",
-    "click>=8.0.0",
-    "python-dotenv>=1.0.0",
-]
-```
-
-## 7. 非機能要件
+## 8. 非機能要件
 
 - 1ページあたりの処理時間: 30秒以内を目安
 - 一時ファイルは処理完了後に自動削除
