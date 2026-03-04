@@ -15,7 +15,7 @@ See `PLAN.md` for the implementation roadmap and `SPEC.md` for detailed specific
 uv sync
 
 # Run the CLI
-uv run img2txt-pdf [OPTIONS] PDF_PATH [PDF_PATH ...]
+uv run pdf2md [OPTIONS] PDF_PATH [PDF_PATH ...]
 
 # Run tests (unit + integration, no API cost)
 uv run pytest
@@ -58,7 +58,7 @@ Tests must not incur API costs. Follow this layering:
 Port and Adapter pattern. The OCR backend is selected via `OCR_BACKEND` in `.env` and injected into the core logic — the core never imports adapters directly.
 
 ```
-src/img2txt_pdf/
+src/pdf2md/
 ├── ports/ocr_port.py          # OCRPort (ABC) + OCRResult + ImageRef dataclasses
 ├── adapters/
 │   ├── claude_ocr_adapter.py  # ClaudeOCRAdapter implements OCRPort

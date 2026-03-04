@@ -1,11 +1,11 @@
-# img2txt-pdf 仕様書
+# pdf2md 仕様書
 
 ## 1. コマンドラインインターフェース
 
 ### 基本構文
 
 ```bash
-uv run img2txt-pdf [OPTIONS] PDF_PATH [PDF_PATH ...]
+uv run pdf2md [OPTIONS] PDF_PATH [PDF_PATH ...]
 ```
 
 ### 引数・オプション
@@ -22,13 +22,13 @@ uv run img2txt-pdf [OPTIONS] PDF_PATH [PDF_PATH ...]
 
 ```bash
 # 単一ファイル（.envのOCR_BACKENDを使用）
-uv run img2txt-pdf document.pdf
+uv run pdf2md document.pdf
 
 # 複数ファイル・出力先指定
-uv run img2txt-pdf -o ./results doc1.pdf doc2.pdf doc3.pdf
+uv run pdf2md -o ./results doc1.pdf doc2.pdf doc3.pdf
 
 # 解像度指定
-uv run img2txt-pdf --dpi 400 document.pdf
+uv run pdf2md --dpi 400 document.pdf
 ```
 
 ## 2. アーキテクチャ: ポートアンドアダプターパターン
@@ -36,7 +36,7 @@ uv run img2txt-pdf --dpi 400 document.pdf
 ### OCR Port（抽象インターフェース）
 
 ```python
-# src/img2txt_pdf/ports/ocr_port.py
+# src/pdf2md/ports/ocr_port.py
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass

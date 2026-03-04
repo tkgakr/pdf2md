@@ -1,4 +1,4 @@
-# img2txt-pdf 実装計画
+# pdf2md 実装計画
 
 ## 概要
 
@@ -52,7 +52,7 @@
 ## ディレクトリ構成
 
 ```
-img2txt-pdf/
+pdf2md/
 ├── pyproject.toml
 ├── .env                        # 環境設定（Gitには含めない）
 ├── .env.example                # 設定テンプレート（Git管理）
@@ -60,7 +60,7 @@ img2txt-pdf/
 ├── PLAN.md                     # 本ファイル
 ├── SPEC.md                     # 仕様書
 ├── src/
-│   └── img2txt_pdf/
+│   └── pdf2md/
 │       ├── __init__.py
 │       ├── main.py             # CLIエントリーポイント
 │       ├── config.py           # 設定読み込み・アダプター選択
