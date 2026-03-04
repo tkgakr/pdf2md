@@ -45,7 +45,7 @@ from dataclasses import dataclass
 class ImageRef:
     page_number: int
     index: int
-    file_path: str  # output/images/pageXX_imgYY.png
+    file_path: str  # relative path: images/pageXX_imgYY.png
 
 @dataclass
 class OCRResult:
@@ -119,6 +119,12 @@ dependencies = [
     "click>=8.0.0",
     "python-dotenv>=1.0.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-mock>=3.0.0",
+]
 ```
 
 ### Tesseract使用時の追加セットアップ（macOS）
@@ -140,11 +146,12 @@ brew install tesseract tesseract-lang
   │       └─ 一時ディレクトリに保存（処理後に削除）
   │
   ├─[3] ページごとに OCRPort.process_page() を呼び出し
+  │       └─ image_refs は該当ページのもののみ（converter が page_number でフィルタして渡す）
   │       └─ ClaudeOCRAdapter または TesseractOCRAdapter が処理
   │       └─ OCRResult（Markdown文字列）を返す
+  │       └─ IMAGE_PLACEHOLDER_N を実際の画像パス（images/pageXX_imgYY.png）に置換（ページ処理ごとに実行）
   │
   ├─[4] 全ページのMarkdownを結合
-  │       └─ IMAGE_PLACEHOLDERを実際の画像パスに置換
   │
   └─[5] Markdownファイルを出力
           └─ output/{ファイル名}/{ファイル名}.md
@@ -176,6 +183,7 @@ brew install tesseract tesseract-lang
 {
     "model": "<CLAUDE_MODEL>",
     "max_tokens": 4096,
+    "system": "<システムプロンプト>",
     "messages": [{
         "role": "user",
         "content": [
@@ -269,8 +277,8 @@ page{ページ番号2桁}_img{連番2桁}.png
 | `OCR_BACKEND` が未設定・不正値 | 設定方法を案内して終了 |
 | `ANTHROPIC_API_KEY` が未設定（claudeバックエンド時） | `.env` の設定方法を案内して終了 |
 | Tesseractがインストールされていない | インストール手順を案内して終了 |
-| API レート制限 (429) | 指数バックオフで最大3回リトライ |
-| API タイムアウト | エラーメッセージを表示・該当ページをスキップ |
+| API レート制限 (429) | 指数バックオフで最大3回リトライ（初期1秒・乗数2: 1s → 2s → 4s） |
+| API タイムアウト（60秒） | エラーメッセージを表示・該当ページをスキップ |
 | 画像抽出失敗 | 警告を表示してOCR処理は続行 |
 
 ## 8. 非機能要件
