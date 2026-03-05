@@ -102,6 +102,10 @@ OCR_BACKEND=claude
 # Claude使用時のみ必要
 ANTHROPIC_API_KEY=sk-ant-xxxxxxxxxxxxxxxx
 CLAUDE_MODEL=claude-opus-4-6
+
+# Tesseract使用時のオプション
+TESSERACT_LANG=jpn
+TESSERACT_CONFIG=
 ```
 
 ### `.env.example`（Git管理用テンプレート）
@@ -110,6 +114,8 @@ CLAUDE_MODEL=claude-opus-4-6
 OCR_BACKEND=claude
 ANTHROPIC_API_KEY=
 CLAUDE_MODEL=claude-opus-4-6
+TESSERACT_LANG=jpn
+TESSERACT_CONFIG=
 ```
 
 ### 依存パッケージ（`pyproject.toml`）

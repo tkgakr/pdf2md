@@ -85,6 +85,74 @@ class TestGetOCRAdapter:
             with pytest.raises((ValueError, KeyError)):
                 config.get_ocr_adapter()
 
+    def test_tesseract_lang_from_env_reflected_in_adapter(self):
+        # Given
+        env = {"OCR_BACKEND": "tesseract", "TESSERACT_LANG": "eng"}
+        with patch.dict("os.environ", env, clear=True):
+            import pdf2md.config as config
+
+            importlib.reload(config)
+
+            from pdf2md.adapters.tesseract_ocr_adapter import TesseractOCRAdapter
+
+            # When
+            adapter = config.get_ocr_adapter()
+
+        # Then — adapter.lang must reflect the env var
+        assert isinstance(adapter, TesseractOCRAdapter)
+        assert adapter.lang == "eng"
+
+    def test_tesseract_config_from_env_reflected_in_adapter(self):
+        # Given
+        env = {"OCR_BACKEND": "tesseract", "TESSERACT_CONFIG": "--psm 6"}
+        with patch.dict("os.environ", env, clear=True):
+            import pdf2md.config as config
+
+            importlib.reload(config)
+
+            from pdf2md.adapters.tesseract_ocr_adapter import TesseractOCRAdapter
+
+            # When
+            adapter = config.get_ocr_adapter()
+
+        # Then — adapter.config must reflect the env var
+        assert isinstance(adapter, TesseractOCRAdapter)
+        assert adapter.config == "--psm 6"
+
+    def test_tesseract_adapter_uses_default_lang_when_env_not_set(self):
+        # Given — no TESSERACT_LANG in environment
+        env = {"OCR_BACKEND": "tesseract"}
+        with patch.dict("os.environ", env, clear=True):
+            import pdf2md.config as config
+
+            importlib.reload(config)
+
+            from pdf2md.adapters.tesseract_ocr_adapter import TesseractOCRAdapter
+
+            # When
+            adapter = config.get_ocr_adapter()
+
+        # Then — default lang "jpn" must be used
+        assert isinstance(adapter, TesseractOCRAdapter)
+        assert adapter.lang == "jpn"
+
+    def test_tesseract_adapter_uses_default_config_when_env_not_set(self):
+        # Given — no TESSERACT_CONFIG in environment
+        env = {"OCR_BACKEND": "tesseract"}
+        with patch.dict("os.environ", env, clear=True):
+            import pdf2md.config as config
+
+            importlib.reload(config)
+
+            from pdf2md.adapters.tesseract_ocr_adapter import TesseractOCRAdapter
+
+            # When
+            adapter = config.get_ocr_adapter()
+
+        # Then — default config "" must be used
+        assert isinstance(adapter, TesseractOCRAdapter)
+        assert adapter.config == ""
+
     def test_claude_adapter_uses_model_from_env(self):
         # Given
         env = {

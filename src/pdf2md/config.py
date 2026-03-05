@@ -24,8 +24,10 @@ def get_ocr_adapter() -> OCRPort:
         return ClaudeOCRAdapter(client=client, model=model)
 
     if backend == "tesseract":
+        lang = os.environ.get("TESSERACT_LANG", "jpn")
+        config = os.environ.get("TESSERACT_CONFIG", "")
         from pdf2md.adapters.tesseract_ocr_adapter import TesseractOCRAdapter
 
-        return TesseractOCRAdapter()
+        return TesseractOCRAdapter(lang=lang, config=config)
 
     raise ValueError(f"Unknown OCR_BACKEND value: {backend!r}")
