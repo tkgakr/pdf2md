@@ -52,6 +52,11 @@ class OCRResult:
     page_number: int
     markdown: str   # IMAGE_PLACEHOLDERを含むMarkdown
 
+class OCRTimeoutError(Exception):
+    """OCR処理のタイムアウトを示す例外。
+    各アダプターはバックエンド固有のタイムアウト例外をこの例外に変換して送出する。"""
+    pass
+
 class OCRPort(ABC):
     @abstractmethod
     def process_page(
@@ -149,9 +154,11 @@ brew install tesseract tesseract-lang
   │       └─ image_refs は該当ページのもののみ（converter が page_number でフィルタして渡す）
   │       └─ ClaudeOCRAdapter または TesseractOCRAdapter が処理
   │       └─ OCRResult（Markdown文字列）を返す
-  │       └─ IMAGE_PLACEHOLDER_N を実際の画像パス（images/pageXX_imgYY.png）に置換（ページ処理ごとに実行）
+  │       └─ IMAGE_PLACEHOLDER_N を image_refs[N].file_path で置換（ページ処理ごとに実行）
+  │       └─ image_refs の数と一致しないプレースホルダーは警告を出力し、そのまま残す
+  │       └─ OCRTimeoutError 発生時は該当ページをスキップし、警告を stderr に出力
   │
-  ├─[4] 全ページのMarkdownを結合
+  ├─[4] 全ページのMarkdownを `---`（水平線）で結合（converter.py が挿入）
   │
   └─[5] Markdownファイルを出力
           └─ output/{ファイル名}/{ファイル名}.md
@@ -182,7 +189,7 @@ brew install tesseract tesseract-lang
 ```python
 {
     "model": "<CLAUDE_MODEL>",
-    "max_tokens": 4096,
+    "max_tokens": 8192,
     "system": "<システムプロンプト>",
     "messages": [{
         "role": "user",
@@ -205,7 +212,8 @@ brew install tesseract tesseract-lang
 
 - `pytesseract.image_to_string(image, lang='jpn')` でテキスト抽出
 - 表の検出はベストエフォート（構造が単純な表のみ対応）
-- `IMAGE_PLACEHOLDER_N` は画像の位置推定が困難なため、ページ末尾に配置
+- `IMAGE_PLACEHOLDER_N`（Nは0始まりの連番）をMarkdown末尾に配置する（画像の位置推定が困難なため）
+- converter.py が統一的にプレースホルダーを実際の画像パスに置換する（Claude/Tesseract 共通）
 - **注意:** Claude比で精度は劣る。複雑な表・縦書き・手書きは誤認識が多い
 
 ## 6. 出力仕様
@@ -240,7 +248,7 @@ page{ページ番号2桁}_img{連番2桁}.png
 - 見出し: `#`〜`###` を文書構造に合わせて使用
 - 表: GFM（GitHub Flavored Markdown）テーブル記法
 - 画像参照: 相対パス（`images/pageXX_imgYY.png`）
-- ページ区切り: `---`（水平線）でページ境界を明示
+- ページ区切り: `---`（水平線）でページ境界を明示（`converter.py` がページ結合時に挿入）
 
 ### Markdownサンプル
 
@@ -280,6 +288,7 @@ page{ページ番号2桁}_img{連番2桁}.png
 | API レート制限 (429) | 指数バックオフで最大3回リトライ（初期1秒・乗数2: 1s → 2s → 4s） |
 | API タイムアウト（60秒） | エラーメッセージを表示・該当ページをスキップ |
 | 画像抽出失敗 | 警告を表示してOCR処理は続行 |
+| プレースホルダー不一致（`IMAGE_PLACEHOLDER_N` の N が `image_refs` の範囲外） | 警告を stderr に出力し、プレースホルダーをそのまま残す |
 
 ## 8. 非機能要件
 
