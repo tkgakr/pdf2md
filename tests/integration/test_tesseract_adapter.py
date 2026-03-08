@@ -118,3 +118,42 @@ class TestTesseractAdapterIntegrationPlaceholders:
     def test_no_placeholder_without_image_refs(self, adapter, white_image_path):
         result = adapter.process_page(white_image_path, page_number=1, image_refs=[])
         assert "IMAGE_PLACEHOLDER" not in result.markdown
+
+
+# ---------------------------------------------------------------------------
+# Custom lang / config propagation to Tesseract
+# ---------------------------------------------------------------------------
+
+
+class TestTesseractAdapterIntegrationCustomOptions:
+    def test_custom_lang_accepted_by_tesseract(self, white_image_path):
+        # Given — adapter with English language (widely available)
+        adapter = TesseractOCRAdapter(lang="eng")
+
+        # When — real Tesseract invocation with custom lang
+        result = adapter.process_page(white_image_path, page_number=1, image_refs=[])
+
+        # Then — OCRResult is returned without error
+        assert isinstance(result, OCRResult)
+        assert result.page_number == 1
+
+    def test_custom_config_accepted_by_tesseract(self, white_image_path):
+        # Given — adapter with --psm 6 config (single uniform block)
+        adapter = TesseractOCRAdapter(config="--psm 6")
+
+        # When — real Tesseract invocation with custom config
+        result = adapter.process_page(white_image_path, page_number=1, image_refs=[])
+
+        # Then — OCRResult is returned without error
+        assert isinstance(result, OCRResult)
+        assert result.page_number == 1
+
+    def test_lang_and_config_combined(self, white_image_path):
+        # Given — adapter with both lang and config specified
+        adapter = TesseractOCRAdapter(lang="eng", config="--psm 6 --oem 3")
+
+        # When
+        result = adapter.process_page(white_image_path, page_number=1, image_refs=[])
+
+        # Then — no error, valid result
+        assert isinstance(result, OCRResult)

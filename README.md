@@ -41,7 +41,14 @@ CLAUDE_MODEL=claude-opus-4-6
 
 ```dotenv
 OCR_BACKEND=tesseract
+TESSERACT_LANG=jpn
+TESSERACT_CONFIG=
 ```
+
+| 変数 | デフォルト | 説明 |
+|---|---|---|
+| `TESSERACT_LANG` | `jpn` | Tesseractの言語指定（例: `jpn+eng`） |
+| `TESSERACT_CONFIG` | （空） | Tesseractの追加設定（例: `--psm 6`） |
 
 Tesseract使用時はシステムへのインストールも必要です:
 

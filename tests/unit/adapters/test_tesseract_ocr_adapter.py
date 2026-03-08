@@ -3,7 +3,7 @@
 pytesseract.image_to_string is mocked — no actual Tesseract invocation.
 
 Key contracts:
-- Uses lang='jpn' for Japanese OCR
+- Defaults to lang='jpn'; configurable via constructor parameter
 - IMAGE_PLACEHOLDER_N placed at END of page content (not inline)
 - N matches image_refs index (0-based), same rule as Claude adapter
 """
@@ -19,6 +19,41 @@ from pdf2md.ports.ocr_port import ImageRef, OCRPort, OCRResult
 @pytest.fixture
 def adapter():
     return TesseractOCRAdapter()
+
+
+# ---------------------------------------------------------------------------
+# __init__ parameters
+# ---------------------------------------------------------------------------
+
+
+class TestTesseractOCRAdapterInit:
+    def test_default_lang_is_jpn(self):
+        # Given / When
+        adapter = TesseractOCRAdapter()
+
+        # Then
+        assert adapter.lang == "jpn"
+
+    def test_default_config_is_empty_string(self):
+        # Given / When
+        adapter = TesseractOCRAdapter()
+
+        # Then
+        assert adapter.config == ""
+
+    def test_custom_lang_is_stored(self):
+        # Given / When
+        adapter = TesseractOCRAdapter(lang="eng")
+
+        # Then
+        assert adapter.lang == "eng"
+
+    def test_custom_config_is_stored(self):
+        # Given / When
+        adapter = TesseractOCRAdapter(config="--psm 6")
+
+        # Then
+        assert adapter.config == "--psm 6"
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +87,40 @@ class TestTesseractOCRAdapterInvocation:
                 call.args[1] if len(call.args) > 1 else None
             )
             assert lang == "jpn"
+
+    def test_calls_tesseract_with_custom_lang(self, sample_image_path):
+        # Given — adapter configured with custom lang
+        adapter = TesseractOCRAdapter(lang="eng")
+        with patch(
+            "pytesseract.image_to_string", return_value="text"
+        ) as mock_tess:
+            # When
+            adapter.process_page(sample_image_path, page_number=1, image_refs=[])
+
+            # Then — custom lang must be forwarded to pytesseract
+            mock_tess.assert_called_once()
+            call = mock_tess.call_args
+            lang = call.kwargs.get("lang") or (
+                call.args[1] if len(call.args) > 1 else None
+            )
+            assert lang == "eng"
+
+    def test_calls_tesseract_with_custom_config(self, sample_image_path):
+        # Given — adapter configured with custom config
+        adapter = TesseractOCRAdapter(config="--psm 6")
+        with patch(
+            "pytesseract.image_to_string", return_value="text"
+        ) as mock_tess:
+            # When
+            adapter.process_page(sample_image_path, page_number=1, image_refs=[])
+
+            # Then — custom config must be forwarded to pytesseract
+            mock_tess.assert_called_once()
+            call = mock_tess.call_args
+            config = call.kwargs.get("config")
+            if config is None:
+                config = call.args[2] if len(call.args) > 2 else None
+            assert config == "--psm 6"
 
     def test_opens_image_from_given_path(self, adapter, sample_image_path):
         # Given
