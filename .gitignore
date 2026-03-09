@@ -34,6 +34,9 @@ pip-wheel-metadata/
 .env.*
 .python-version
 
+# For input
+input/
+
 # Application runtime output
 output/
 
